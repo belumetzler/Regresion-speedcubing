@@ -6,3 +6,4 @@ backups/
 *_backup_*.ipynb
 armado_dataset.ipynb
 .Rproj.user
+__pycache__/
