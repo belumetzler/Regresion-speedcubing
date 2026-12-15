@@ -52,6 +52,8 @@ Para poder reproducir el experimento aunque se descarguen versiones más recient
 
 La función `load_experiment_data` no vuelve a dividir los datos aleatoriamente, lee `dataset_master.csv` y selecciona las filas cuya columna `lista` coincide con los nombres solicitados. Tampoco vuelve a ajustar los transformadores.
 
+Los transformadores Yeo-Johnson se ajustan una sola vez, por nivel, con el historial del conjunto `desarrollo`, excluyendo las filas `es_target`. Los mismos parámetros se aplican a `train`, `desarrollo` y `eval`.
+
 Por ejemplo, si se quiere obtener el historial de los cuberos del conjunto de train que son principiantes, hacemos:\
 
 `train = load_experiment_data([ "train_principiante", "train_intermedio", "train_avanzado"],transform= True)`
@@ -107,9 +109,11 @@ B2: El Ao5 justo anterior al target. $\hat{y_n}=y_{n-1}$.
 
 ### 2)ARMA
 
-ARMA es simplemente la unión de los dos modelos mencionados. La estimación de $y_t$ tendrá una parte autoregresiva y una parte moving-average. $$
+ARMA es simplemente la unión de los dos modelos mencionados. La estimación de $y_t$ tendrá una parte autoregresiva y una parte moving-average. 
+$$
 \hat{y_t}=\hat{\mu} + \sum_{i=t-1}^{t-p}\hat{\phi_{-(i-t)}} y_{i}  + \sum_{i=t-1}^{t-q}\hat{\theta_{-(i-t)}} \epsilon_{i}\tag{3}
-$$ $$
+$$
+$$
 \epsilon_t=y_t-\hat{y_t}
 $$
 
@@ -133,3 +137,7 @@ Los requerimientos para este algoritmo son **estacionaridad** y **homogeneidad e
 Se realiza bootstrap pareado para generar intervalos de confianza del rmse en cada modelo.
 
 Si bien los modelos predicen diferencias, convertimos las predicciones a la escala original (invertir yeo-johnson y sumar el último average histórico) para poder comparar e interpretar los resultados.
+
+### Trazabilidad de ejecuciones
+
+Cada carpeta `resultados/run_*` contiene un `dataset_manifest.json` con los lambdas de Yeo-Johnson, la configuración del modelo y los parámetros seleccionados. Los archivos `dataset_master` y `transformers` se archivan con nombres basados en SHA-256 en `resultados/artifacts`; los datos procesados exactos se guardan comprimidos en `resultados/datasets` y se reutilizan entre ejecuciones con el mismo contenido. Para recuperar una corrida, se deben conservar juntos `resultados`, `resultados/artifacts` y `resultados/datasets`. Estas carpetas están excluidas de Git, por lo que necesitan respaldo independiente.
