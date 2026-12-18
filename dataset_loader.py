@@ -15,16 +15,40 @@ def build_processed_dataset(
     source_path=DEFAULT_SOURCE,
     competitions_path=DEFAULT_COMPETITIONS,
     include_first_competition=False,
+    person_ids=None,
+    level_by_person=None,
 ):
-    results = pd.read_csv(
-        source_path,
-        sep="\t",
-        low_memory=False,
-        usecols=[
-            "id", "person_id", "competition_id", "event_id", "round_type_id",
-            "format_id", "average",
-        ],
-    )
+    result_columns = [
+        "id", "person_id", "competition_id", "event_id", "round_type_id",
+        "format_id", "average",
+    ]
+    if person_ids is None:
+        results = pd.read_csv(
+            source_path,
+            sep="\t",
+            low_memory=False,
+            usecols=result_columns,
+        )
+    else:
+        person_ids = {str(person_id) for person_id in person_ids}
+        if not person_ids:
+            raise ValueError("person_ids no puede estar vacio.")
+        matching_chunks = []
+        for chunk in pd.read_csv(
+            source_path,
+            sep="\t",
+            low_memory=False,
+            usecols=result_columns,
+            chunksize=250_000,
+        ):
+            matching = chunk[chunk["person_id"].astype(str).isin(person_ids)]
+            if not matching.empty:
+                matching_chunks.append(matching)
+        results = (
+            pd.concat(matching_chunks, ignore_index=True)
+            if matching_chunks
+            else pd.DataFrame(columns=result_columns)
+        )
     competitions = pd.read_csv(
         competitions_path,
         sep="\t",
@@ -56,12 +80,25 @@ def build_processed_dataset(
     data["t"] = data.groupby("person_id").cumcount() + 1
     data = data.drop(columns=["day", "month", "year"])
 
-    levels = pd.qcut(
-        data.groupby("person_id").size(),
-        q=[0, 0.25, 0.75, 1.0],
-        labels=["principiante", "intermedio", "avanzado"],
-    ).rename("nivel")
-    data = data.merge(levels.reset_index(), on="person_id")
+    if level_by_person is None:
+        levels = pd.qcut(
+            data.groupby("person_id").size(),
+            q=[0, 0.25, 0.75, 1.0],
+            labels=["principiante", "intermedio", "avanzado"],
+        ).rename("nivel")
+        data = data.merge(levels.reset_index(), on="person_id")
+    else:
+        level_by_person = {
+            str(person_id): level
+            for person_id, level in level_by_person.items()
+        }
+        data["nivel"] = pd.Categorical(
+            data["person_id"].astype(str).map(level_by_person),
+            categories=["principiante", "intermedio", "avanzado"],
+            ordered=True,
+        )
+        if data["nivel"].isna().any():
+            raise ValueError("Falta el nivel de algun cubero seleccionado.")
     data["diff"] = data.groupby("person_id")["average"].diff()
     if not include_first_competition:
         data = data.dropna(subset=["diff"]).copy()
@@ -79,11 +116,27 @@ def load_experiment_data(
     transformers_path=DEFAULT_TRANSFORMERS,
     transform=True,
     include_first_competition=False,
+    person_ids=None,
 ):
     master = pd.read_csv(master_path, usecols=[
         "person_id", "competition_id", "result_id", "ruta_fuente", "lista"
     ])
     selected = master[master["lista"].isin(list(lists))].copy()
+    level_by_person = None
+    if person_ids is not None:
+        requested_people = {str(person_id) for person_id in person_ids}
+        selected = selected[
+            selected["person_id"].astype(str).isin(requested_people)
+        ].copy()
+        person_lists = selected[["person_id", "lista"]].drop_duplicates()
+        if person_lists["person_id"].duplicated().any():
+            raise ValueError("Cada cubero debe pertenecer a una unica lista.")
+        level_by_person = {}
+        for person_id, lista in person_lists.itertuples(index=False, name=None):
+            level = str(lista).rsplit("_", 1)[-1]
+            if level not in {"principiante", "intermedio", "avanzado"}:
+                raise ValueError(f"No se pudo determinar el nivel de {person_id}.")
+            level_by_person[str(person_id)] = level
     if selected.empty:
         raise ValueError(f"No hay filas para las listas solicitadas: {list(lists)}")
 
@@ -91,6 +144,8 @@ def load_experiment_data(
         source_path,
         competitions_path,
         include_first_competition=include_first_competition,
+        person_ids=level_by_person.keys() if level_by_person is not None else None,
+        level_by_person=level_by_person,
     )
     if include_first_competition:
         person_lists = selected[["person_id", "lista"]].drop_duplicates()

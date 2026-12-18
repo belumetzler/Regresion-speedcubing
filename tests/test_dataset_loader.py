@@ -93,10 +93,36 @@ class DatasetLoaderTests(unittest.TestCase):
                 competitions_path=competitions_path,
                 transform=False,
                 include_first_competition=True,
+                person_ids=[person_id],
+            )
+            loaded_without_filter = load_experiment_data(
+                [lista],
+                master_path=master_path,
+                source_path=results_path,
+                competitions_path=competitions_path,
+                transform=False,
+                include_first_competition=True,
             )
             self.assertEqual(len(loaded), len(person_rows))
             self.assertEqual(loaded["t"].min(), 1)
             self.assertTrue(loaded["lista"].eq(lista).all())
+            pd.testing.assert_frame_equal(
+                loaded,
+                loaded_without_filter,
+                check_dtype=False,
+            )
+            expected_person_rows = complete_data[
+                complete_data["person_id"] == person_id
+            ].copy()
+            expected_person_rows["lista"] = lista
+            expected_person_rows = expected_person_rows[loaded.columns].reset_index(
+                drop=True
+            )
+            pd.testing.assert_frame_equal(
+                loaded.reset_index(drop=True),
+                expected_person_rows,
+                check_dtype=False,
+            )
 
 
 if __name__ == "__main__":
