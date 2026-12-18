@@ -1,6 +1,6 @@
 # Modelos de regresión para ao5 en speecubing
 
-![](cuberos.gif){width="490"}
+![](cuberos.gif)
 
 El speedcubing es la práctica y disciplina competitiva de resolver el cubo de Rubik y otros rompecabezas mecánicos relacionados en el menor tiempo posible. Quienes lo practican se llaman speedcubers y combinan agilidad mental, memoria, algoritmos y destreza motriz. La World Cube Association (Asociación Mundial del Cubo) es una organización sin fines de lucro que regula y organiza competiciones oficiales de speedcubing y rompecabezas mecánicos (como el cubo de Rubik) en todo el mundo.
 
@@ -14,7 +14,8 @@ Los resultados oficiales de las competencias están subidos en [este link](https
 
 Cada ronda cuenta con 5 intentos, a partir de los cuales se calcula el Ao5. El resultado de esta operación se utiliza para determinar si el competidor avanza a la próxima ronda, de acuerdo a si supera un threshold determinado previamente. El Ao5 de la última ronda es el que se utiliza para determinar el podio.
 
-Cabe preguntarse si, dado el historial de un cubero en las primeras rondas de 3x3, se puede determinar cuál será su próximo Ao5 mediante distintos algoritmos de *forecasting*.
+Cabe preguntarse si, dado el historial de un cubero en las primeras rondas de 3x3, se puede determinar cuál será su próximo Ao5 mediante tres algoritmos de *forecasting*;  ARMA, ARMA _pooled_ y una red neuronal recurrente.
+
 
 ## Preprocesamiento y filtrado(armado_dataset.ipynb)
 
@@ -36,8 +37,8 @@ Además, para remover estacionalidad ajustamos una *power transform* del tipo Ye
 
 |   | Red neuronal | ARMA | ARMA pooled | Yeo-Johnson |
 |---------------|---------------|---------------|---------------|---------------|
-| Train | Entrenamiento de la red neuronal | No lo usa: no puede generalizar | No lo usa. | Ajuste. |
-| Dev | Búsqueda de hiperparámetros | Búsqueda de hiperparámetros | Búsqueda de hiperparámetros | Aplicación sobre los datos, sin reajustar. |
+| Train | Entrenamiento de la red neuronal | No lo usa: no puede generalizar | No lo usa. | Aplicación sobre los datos, sin reajustar. |
+| Dev | Búsqueda de hiperparámetros | Búsqueda de hiperparámetros | Búsqueda de hiperparámetros | Ajuste |
 | Eval | Cálculo de métricas | Ajuste y cálculo de métricas. | Ajuste y cálculo de métricas. | Aplicación sobre los datos, sin reajustar. |
 
 -   No hay un cubero que esté en dos subconjuntos a la vez. Todo su historial va a un único subconjunto, ya sea train, dev o eval.
@@ -59,6 +60,8 @@ Por ejemplo, si se quiere obtener el historial de los cuberos del conjunto de tr
 `train = load_experiment_data([ "train_principiante", "train_intermedio", "train_avanzado"],transform= True)`
 
 `principiantes=train[train["nivel"]=="principiante"]`
+
+Para cargar solo algunos cuberos sin cargar y agrupar todas las filas del export de la WCA a la vez, se puede pasar `person_ids=["2013DIPI01"]`; el nivel se conserva a partir de la lista registrada en `dataset_master.csv`. Como el TSV no tiene índice por cubero, el archivo todavía debe recorrerse por bloques.
 
 Todos los notebooks salvo armado_dataset.ipynb deben utilizar esta función.
 
@@ -109,7 +112,7 @@ B2: El Ao5 justo anterior al target. $\hat{y_n}=y_{n-1}$.
 
 ### 2)ARMA
 
-ARMA es simplemente la unión de los dos modelos mencionados. La estimación de $y_t$ tendrá una parte autoregresiva y una parte moving-average. 
+ARMA(p,q) estima el target $y_t$ de la serie mediante una combinación lineal de p términos previos, sumados a una combinación lineal de q errores de predicción. 
 $$
 \hat{y_t}=\hat{\mu} + \sum_{i=t-1}^{t-p}\hat{\phi_{-(i-t)}} y_{i}  + \sum_{i=t-1}^{t-q}\hat{\theta_{-(i-t)}} \epsilon_{i}\tag{3}
 $$
@@ -122,13 +125,12 @@ $$
 Trata todos los datos como una sola gran serie de tiempo. Asume que los coeficientes son iguales para todos los individuos o grupos\
 Ignora las diferencias para cada sujeto u objeto de estudio.\
 Ideal si se cree que no existen diferencias importantes entre los grupos analizados.\
-**Qué significa pooled** Se le dice *pooled* porque apila datos de muchos individuos (en este caso, cuberos) observados sobre el mismo periodo( en este caso, su t-ésimo torneo individual) en un sólo dataset grande.\
+**Qué significa pooled** Se le dice *pooled* porque apila datos de muchos individuos (en este caso, cuberos) observados sobre el mismo periodo( en este caso, su t-ésimo torneo individual) en un sólo dataset grande.
 - **Parámetros compartidos**: En vez de ajustar un modelo por cada cubero, un pooled ARMA asume que todas las entidades comparten los mismos parámetros AR(p) y MA (q).\
-- **Eficiencia** Este aproach aumenta la cantidad de cuberos que tenemos disponibles para trabajar (ver ejemplo más adelante) y es más estable cuando las series individuales son cortas o ruidosas.\
-
-```         
+- **Eficiencia** Este aproach aumenta la cantidad de cuberos que tenemos disponibles para trabajar (ver ejemplo más adelante) y es más estable cuando las series individuales son cortas o ruidosas.  
 Los requerimientos para este algoritmo son **estacionaridad** y **homogeneidad entre grupos** (principiantes, intermedios, avanzados).
-```
+
+
 
 ### 4)Red neuronal recurrente con celdas LSTM
 
